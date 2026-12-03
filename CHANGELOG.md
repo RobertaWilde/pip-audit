@@ -8,6 +8,17 @@ All versions prior to 0.0.9 are untracked.
 
 ## [Unreleased]
 
+### Added
+
+* The columnar and Markdown outputs now include a `Recommendation` column and
+  a `Remediation advice` section that derive the recommended upgrade target
+  for the installed version, the milestone upgrade path with
+  breaking-change warnings for major (and `0.x` minor) boundaries, and
+  explicit alternative advice when an advisory has no fixed version (for
+  example the `pycrypto` -> `pycryptodome` replacement). The JSON output adds
+  per-vulnerability derivation fields and a top-level `remediations` array;
+  all existing fields and the `--fix` workflow remain unchanged.
+
 ### Fixed
 
 * Editable requirements skipped with `--skip-editable` no longer require a hash

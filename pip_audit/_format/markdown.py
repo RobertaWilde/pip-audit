@@ -10,6 +10,7 @@ from typing import cast
 from packaging.version import Version
 
 import pip_audit._fix as fix
+import pip_audit._remediation as remediation
 import pip_audit._service as service
 
 from .interface import VulnerabilityFormat, pypi_url, vuln_id_url
@@ -55,7 +56,9 @@ class MarkdownFormat(VulnerabilityFormat):
         Returns a Markdown formatted string representing a set of vulnerability results and applied
         fixes.
         """
-        output = self._format_vuln_results(result, fixes)
+        remediations = remediation.build_remediations(result)
+        remediation_by_dep = {item.dep: item for item in remediations}
+        output = self._format_vuln_results(result, fixes, remediation_by_dep)
         skipped_deps_output = self._format_skipped_deps(result)
         if skipped_deps_output:
             # If we wrote the results table already, we need to add some line breaks to ensure that
@@ -63,12 +66,18 @@ class MarkdownFormat(VulnerabilityFormat):
             if output:
                 output += "\n"
             output += skipped_deps_output
+        advice_output = self._format_advice(remediations)
+        if advice_output:
+            if output:
+                output += "\n\n"
+            output += advice_output
         return output
 
     def _format_vuln_results(
         self,
         result: dict[service.Dependency, list[service.VulnerabilityResult]],
         fixes: list[fix.FixVersion],
+        remediation_by_dep: dict[service.Dependency, remediation.Remediation],
     ) -> str:
         header = "Name | Version | ID | Fix Versions"
         border = "--- | --- | --- | ---"
@@ -81,12 +90,15 @@ class MarkdownFormat(VulnerabilityFormat):
         if self.output_desc:
             header += " | Description"
             border += " | ---"
+        header += " | Recommendation"
+        border += " | ---"
 
         vuln_rows = [
             self._format_vuln(
                 cast(service.ResolvedDependency, dep),
                 vuln,
                 next((f for f in fixes if f.dep == dep), None),
+                remediation_by_dep.get(dep),
             )
             for dep, vulns in result.items()
             if not dep.is_skipped()
@@ -108,6 +120,7 @@ class MarkdownFormat(VulnerabilityFormat):
         dep: service.ResolvedDependency,
         vuln: service.VulnerabilityResult,
         applied_fix: fix.FixVersion | None,
+        advice: remediation.Remediation | None,
     ) -> str:
         name_link = _md_link(dep.canonical_name, pypi_url(dep.canonical_name))
         id_link = _md_link(vuln.id, vuln_id_url(vuln.id))
@@ -122,7 +135,54 @@ class MarkdownFormat(VulnerabilityFormat):
             vuln_text += f" | {linked_aliases}"
         if self.output_desc:
             vuln_text += f" | {vuln.description}"
+        vuln_text += f" | {advice.cell_text() if advice is not None else ''}"
         return vuln_text
+
+    def _format_advice(self, remediations: list[remediation.Remediation]) -> str:
+        """
+        Render the per-package remediation advice as a Markdown section.
+        """
+        if not remediations:
+            return ""
+        lines: list[str] = ["### Remediation advice", ""]
+        for item in remediations:
+            if item.target_version is not None:
+                heading = (
+                    f"**{item.name} ({item.current_version_raw}) -> upgrade to "
+                    f"{item.target_version}**"
+                )
+            else:
+                heading = (
+                    f"**{item.name} ({item.current_version_raw}): no fixed version available**"
+                )
+            lines.append(heading)
+            lines.append("")
+
+            if item.path:
+                chain_start = (
+                    str(item.current_version)
+                    if item.current_version is not None
+                    else str(item.path[0].from_version)
+                )
+                chain = [chain_start]
+                for step in item.path:
+                    segment = f"{step.to_version} [{step.kind}]"
+                    if step.fixes:
+                        segment += f" (fixes {', '.join(step.fixes)})"
+                    chain.append(segment)
+                lines.append(f"- Upgrade path: `{' -> '.join(chain)}`")
+
+            if item.upgrade_command is not None:
+                lines.append(f"- Command: `{item.upgrade_command}`")
+
+            lines.extend(f"- Breaking changes: {note}" for note in item.breaking_notes)
+
+            if item.alternatives:
+                lines.append("- Alternatives:")
+                lines.extend(f"  - {alternative}" for alternative in item.alternatives)
+
+            lines.append("")
+        return "\n".join(lines).rstrip()
 
     def _format_fix_versions(self, fix_versions: list[Version]) -> str:
         return ",".join([str(version) for version in fix_versions])

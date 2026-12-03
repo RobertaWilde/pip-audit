@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid65637",
+  "B": "/home/dev/feedback/uid65637",
+  "sha": "e6c87e8377cdc3abf66f74a389f19aa832b0d29b",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "pypa",
+    "repo": "pip-audit",
+    "sha": "e6c87e8377cdc3abf66f74a389f19aa832b0d29b"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "pip-audit",
+    "cloneUrl": "https://github.com/RobertaWilde/pip-audit.git"
+  },
+  "at": "2026-12-02T23:36:22.970Z"
+}

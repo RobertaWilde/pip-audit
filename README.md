@@ -50,6 +50,10 @@ with support from Google, and is currently maintained under the
   [SBOMs](https://en.wikipedia.org/wiki/Software_bill_of_materials) in
   [CycloneDX](https://cyclonedx.org/) XML or JSON
 * Support for automatically fixing vulnerable dependencies (`--fix`)
+* Derived upgrade recommendations: the exact version to upgrade to for the
+  installed version, the milestone upgrade path, and breaking-change warnings
+* Explicit guidance when a vulnerability has no fixed version, including
+  mitigations and maintained replacement packages
 * Human and machine-readable output formats (columnar, Markdown, JSON)
 * Seamlessly reuses your existing local `pip` caches
 
@@ -412,6 +416,59 @@ Name  Version ID             Fix Versions Applied Fix
 flask 0.5     PYSEC-2019-179 1.0          Successfully upgraded flask (0.5 => 1.0)
 flask 0.5     PYSEC-2018-66  0.12.3       Successfully upgraded flask (0.5 => 1.0)
 ```
+
+### Remediation advice
+
+The `Fix Versions` column lists every fixed version advertised by the
+vulnerability feed. On top of that, the columnar and Markdown outputs add a
+`Recommendation` column and a trailing `Remediation advice` section that
+derive the action to take for the version you actually have installed:
+
+* the recommended target is the smallest version that is newer than the
+  installed version and satisfies every vulnerability reported for the
+  package (the maximum of the per-vulnerability earliest fixes);
+* the upgrade path lists the milestone versions between the installed
+  version and the target, together with the vulnerability IDs each milestone
+  resolves;
+* steps that cross a major version boundary (or a minor boundary inside the
+  `0.x` initial-development series) are flagged as potential breaking
+  changes, with a link to the package's release history;
+* when the feed lists no fixed version at all, the recommendation column
+  says `No fix available` and the advice section states this explicitly and
+  offers alternatives: advisory workarounds, curated maintained replacements
+  (for example `pycrypto` -> `pycryptodome`), removing or isolating the
+  vulnerable code path, and re-auditing after an upstream fix.
+
+For example, auditing `requests==2.19.1` against the live PyPI feed yields:
+
+```console
+$ pip-audit -r requirements.txt
+Found 5 known vulnerabilities in 1 package
+Name     Version ID              Fix Versions Recommendation
+-------- ------- --------------- ------------ -----------------
+requests 2.19.1  PYSEC-2018-28   2.20.0       Upgrade to 2.33.0
+requests 2.19.1  PYSEC-2023-74   2.31.0       Upgrade to 2.33.0
+requests 2.19.1  PYSEC-2026-1873 2.32.0       Upgrade to 2.33.0
+requests 2.19.1  PYSEC-2026-1872 2.32.4       Upgrade to 2.33.0
+requests 2.19.1  PYSEC-2026-2275 2.33.0       Upgrade to 2.33.0
+
+Remediation advice
+requests (2.19.1) -> upgrade to 2.33.0
+  Upgrade path: 2.19.1 -> 2.20.0 [minor] (fixes PYSEC-2018-28) -> 2.31.0 [minor] (fixes PYSEC-2023-74) -> 2.32.0 [minor] (fixes PYSEC-2026-1873) -> 2.32.4 [patch] (fixes PYSEC-2026-1872) -> 2.33.0 [minor] (fixes PYSEC-2026-2275)
+  Command: pip install --upgrade 'requests==2.33.0'
+```
+
+For a cross-major upgrade such as `flask==0.12.4`, the same section flags
+each major boundary (`0.12.4 -> 1.0 -> 2.2.5 -> 3.1.3`) as a breaking change
+and points to the changelog. For `pycrypto==2.6.1`, whose advisories carry no
+fixed version, the output explicitly says that no fix is available and
+recommends migrating to `pycryptodome`.
+
+The JSON format keeps all existing fields and adds per-vulnerability
+`earliest_fix_version`, `fix_available` and `breaking_upgrade` fields, plus a
+top-level `remediations` array with the target version, upgrade path,
+breaking-change notes and alternatives. The `--fix` workflow and the
+CycloneDX formats are unchanged.
 
 ## Troubleshooting
 

@@ -8,6 +8,7 @@ import json
 from typing import Any, cast
 
 import pip_audit._fix as fix
+import pip_audit._remediation as remediation
 import pip_audit._service as service
 
 from .interface import VulnerabilityFormat
@@ -50,14 +51,21 @@ class JsonFormat(VulnerabilityFormat):
 
         See `VulnerabilityFormat.format`.
         """
+        remediations = remediation.build_remediations(result)
         output_json = {
-            "dependencies": [self._format_dep(dep, vulns) for dep, vulns in result.items()],
+            "dependencies": [
+                self._format_dep(dep, vulns, remediations) for dep, vulns in result.items()
+            ],
             "fixes": [self._format_fix(f) for f in fixes],
+            "remediations": [item.to_dict() for item in remediations],
         }
         return json.dumps(output_json)
 
     def _format_dep(
-        self, dep: service.Dependency, vulns: list[service.VulnerabilityResult]
+        self,
+        dep: service.Dependency,
+        vulns: list[service.VulnerabilityResult],
+        remediations: list[remediation.Remediation],
     ) -> dict[str, Any]:
         if dep.is_skipped():
             dep = cast(service.SkippedDependency, dep)
@@ -67,17 +75,29 @@ class JsonFormat(VulnerabilityFormat):
             }
 
         dep = cast(service.ResolvedDependency, dep)
+        advice = next((item for item in remediations if item.dep == dep), None)
+        vuln_advice = {item.vuln_id: item for item in advice.per_vulnerability} if advice else {}
         return {
             "name": dep.canonical_name,
             "version": str(dep.version),
-            "vulns": [self._format_vuln(vuln) for vuln in vulns],
+            "vulns": [self._format_vuln(vuln, vuln_advice) for vuln in vulns],
         }
 
-    def _format_vuln(self, vuln: service.VulnerabilityResult) -> dict[str, Any]:
-        vuln_json = {
+    def _format_vuln(
+        self,
+        vuln: service.VulnerabilityResult,
+        vuln_advice: dict[str, remediation.VulnerabilityRemediation] | None = None,
+    ) -> dict[str, Any]:
+        vuln_json: dict[str, Any] = {
             "id": vuln.id,
             "fix_versions": [str(version) for version in vuln.fix_versions],
         }
+        derived = (vuln_advice or {}).get(vuln.id)
+        vuln_json["earliest_fix_version"] = (
+            str(derived.earliest_fix) if derived is not None and derived.earliest_fix else None
+        )
+        vuln_json["fix_available"] = derived is not None and derived.earliest_fix is not None
+        vuln_json["breaking_upgrade"] = bool(derived is not None and derived.breaking_upgrade)
         if self.output_aliases:
             vuln_json["aliases"] = list(vuln.aliases)
         if self.output_desc:

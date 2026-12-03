@@ -13,6 +13,7 @@ from typing import Any, cast
 from packaging.version import Version
 
 import pip_audit._fix as fix
+import pip_audit._remediation as remediation
 import pip_audit._service as service
 
 from .interface import VulnerabilityFormat, pypi_url, vuln_id_url
@@ -84,6 +85,9 @@ class ColumnsFormat(VulnerabilityFormat):
 
         See `VulnerabilityFormat.format`.
         """
+        remediations = remediation.build_remediations(result)
+        remediation_by_dep = {item.dep: item for item in remediations}
+
         vuln_data: list[list[Any]] = []
         header = ["Name", "Version", "ID", "Fix Versions"]
         if fixes:
@@ -92,6 +96,7 @@ class ColumnsFormat(VulnerabilityFormat):
             header.append("Aliases")
         if self.output_desc:
             header.append("Description")
+        header.append("Recommendation")
         vuln_data.append(header)
 
         vuln_rows = [
@@ -99,6 +104,7 @@ class ColumnsFormat(VulnerabilityFormat):
                 cast(service.ResolvedDependency, dep),
                 vuln,
                 next((f for f in fixes if f.dep == dep), None),
+                remediation_by_dep.get(dep),
             )
             for dep, vulns in result.items()
             if not dep.is_skipped()
@@ -141,6 +147,12 @@ class ColumnsFormat(VulnerabilityFormat):
                     columns_string += "\n"
                 columns_string += row
 
+        advice_section = remediation.render_advice_section(remediations)
+        if advice_section:
+            if columns_string:
+                columns_string += "\n\n"
+            columns_string += advice_section
+
         return columns_string
 
     def _format_vuln(
@@ -148,6 +160,7 @@ class ColumnsFormat(VulnerabilityFormat):
         dep: service.ResolvedDependency,
         vuln: service.VulnerabilityResult,
         applied_fix: fix.FixVersion | None,
+        advice: remediation.Remediation | None,
     ) -> list[Any]:
         link = _osc8_link if sys.stdout.isatty() else lambda text, _url: text
         vuln_data = [
@@ -162,6 +175,7 @@ class ColumnsFormat(VulnerabilityFormat):
             vuln_data.append(", ".join(link(a, vuln_id_url(a)) for a in vuln.aliases))
         if self.output_desc:
             vuln_data.append(vuln.description)
+        vuln_data.append(advice.cell_text() if advice is not None else "")
         return vuln_data
 
     def _format_fix_versions(self, fix_versions: list[Version]) -> str:
